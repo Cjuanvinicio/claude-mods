@@ -1,0 +1,12 @@
+{
+  "name": "cecco-mods",
+  "owner": {
+    "name": "cecco"
+  },
+  "plugins": [
+    {
+      "name": "usage-monitor",
+      "source": "./"
+    }
+  ]
+}

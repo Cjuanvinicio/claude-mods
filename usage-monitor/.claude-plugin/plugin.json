@@ -1,0 +1,9 @@
+{
+  "name": "usage-monitor",
+  "version": "0.1.0",
+  "description": "Panel en vivo con el consumo de Claude: contexto, tokens del último prompt y de la sesión, coste y límites de uso",
+  "types": "./types/index.d.ts",
+  "author": {
+    "name": "cecco"
+  }
+}
