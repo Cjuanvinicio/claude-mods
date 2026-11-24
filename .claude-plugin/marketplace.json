@@ -1,0 +1,16 @@
+{
+  "name": "cecco-mods",
+  "owner": {
+    "name": "Cjuanvinicio"
+  },
+  "metadata": {
+    "description": "Mods de Claude Code de Cjuanvinicio"
+  },
+  "plugins": [
+    {
+      "name": "usage-monitor",
+      "source": "./usage-monitor",
+      "description": "Burbuja y panel /consumo: contexto, tokens, coste estimado, límites de uso y actividad de tus subagentes"
+    }
+  ]
+}
