@@ -44,21 +44,88 @@ const KINDS = [
   { key: 'cacheWrite', name: 'caché escrita', color: '#fbbf24' },
 ] as const
 const SPARKS = '▁▂▃▄▅▆▇█'
-// The decision team, in the order the panel lists it.
-const ROLES = [
-  { type: 'equipo-lider', name: 'Líder', color: '#a78bfa' },
-  { type: 'equipo-innovador', name: 'Innovador', color: '#fbbf24' },
-  { type: 'equipo-investigador', name: 'Investigador', color: '#22d3ee' },
-  { type: 'equipo-especialista', name: 'Especialista', color: '#f472b6' },
-  { type: 'equipo-estratega', name: 'Estratega', color: '#fb7185' },
-  { type: 'equipo-legal', name: 'Legal', color: '#2dd4bf' },
-  { type: 'equipo-monitor', name: 'Monitor', color: '#f87171' },
-  { type: 'equipo-cohesionador', name: 'Cohesionador', color: '#34d399' },
-  { type: 'equipo-implementador', name: 'Implementador', color: '#60a5fa' },
-  { type: 'equipo-impulsor', name: 'Impulsor', color: '#fb923c' },
-  { type: 'equipo-rematador', name: 'Rematador', color: '#c084fc' },
-] as const
+// The team is whatever subagents the person has installed: discovered at session start from
+// ~/.claude/agents (or $CLAUDE_CONFIG_DIR/agents), the project's .claude/agents and each installed
+// plugin's agents/ folder. Name: frontmatter `label`, else the bold role in "Eres el **X**" /
+// "You are **X**" (when short), else the file name made readable. Colour: frontmatter `color`.
+type Role = { type: string; name: string; color: string; order?: number }
+const COLORS: Record<string, string> = {
+  red: '#f87171', blue: '#60a5fa', green: '#34d399', yellow: '#fbbf24',
+  purple: '#a78bfa', orange: '#fb923c', pink: '#f472b6', cyan: '#22d3ee',
+}
+const SPARE = ['#a78bfa', '#fbbf24', '#22d3ee', '#f472b6', '#fb7185', '#2dd4bf', '#f87171', '#34d399', '#60a5fa', '#fb923c', '#c084fc', '#a3e635', '#facc15', '#e879f9']
+// Reset on every load; filled by discover() at session start.
+let roles: Role[] = []
 const OTHERS = 'otros'
+
+const field = (head: string, key: string): string | undefined =>
+  new RegExp(`^${key}:[ \\t]*(.+)$`, 'm').exec(head)?.[1]?.trim().replace(/^["']|["']$/g, '') || undefined
+const readable = (name: string, prefix: string): string =>
+  name.slice(prefix.length).split(/[-_]+/).filter(Boolean).map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ') || name
+
+/** The agent definitions in one folder, `prefix` naming a plugin's agents (`plugin:agent`). */
+const definitions = async ($: EngineInterface, dir: string, prefix = ''): Promise<Array<Role & { label?: string }>> => {
+  let entries: Array<{ name: string; kind: string }>
+  try {
+    entries = await $.fs.list(dir)
+  } catch {
+    return []
+  }
+  const found: Array<Role & { label?: string }> = []
+  for (const entry of entries) {
+    if (!entry.name.endsWith('.md') || entry.kind === 'dir') continue
+    try {
+      const text = await $.fs.read(`${dir}/${entry.name}`)
+      if (typeof text !== 'string') continue
+      const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(text)
+      if (!m) continue
+      const head = m[1] ?? ''
+      const name = field(head, 'name') ?? entry.name.replace(/\.md$/, '')
+      const said = /(?:Eres|You are)\s+(?:el|la|un|una|an?|the)?\s*\*\*([^*\n]{2,40})\*\*/.exec(m[2] ?? '')?.[1]
+      const short = said?.split(/ \/ | de | \(|: /)[0]?.trim()
+      found.push({
+        type: prefix ? `${prefix}:${name}` : name,
+        name: '',
+        color: COLORS[field(head, 'color') ?? ''] ?? '',
+        label: field(head, 'label') ?? (short && short.length <= 16 ? short : undefined),
+        order: Number(field(head, 'order') ?? NaN),
+      })
+    } catch {
+      // An unreadable definition is skipped, never fatal.
+    }
+  }
+  return found
+}
+
+/** Finds the person's own subagents; the project's override the user's of the same name. */
+const discover = async ($: EngineInterface): Promise<void> => {
+  try {
+    const home = (await $.env.get('HOME')) ?? ''
+    const config = (await $.env.get('CLAUDE_CONFIG_DIR')) || `${home}/.claude`
+    const byType = new Map<string, Role & { label?: string }>()
+    for (const d of await definitions($, `${config}/agents`)) byType.set(d.type, d)
+    for (const d of await definitions($, '.claude/agents')) byType.set(d.type, d)
+    try {
+      const installed = JSON.parse(String(await $.fs.read(`${config}/plugins/installed_plugins.json`)))
+      for (const [key, copies] of Object.entries<Array<{ installPath?: string }>>(installed?.plugins ?? {})) {
+        const path = copies?.[0]?.installPath
+        if (path) for (const d of await definitions($, `${path}/agents`, key.split('@')[0] ?? key)) byType.set(d.type, d)
+      }
+    } catch {
+      // No plugin list: only user and project agents.
+    }
+    const all = [...byType.values()]
+    // A prefix every agent shares ("equipo-") is dropped from readable names.
+    const first = all[0]?.type.split(':').pop()?.split('-')[0]
+    const prefix = all.length > 1 && first && all.every(a => a.type.split(':').pop()?.startsWith(`${first}-`)) ? `${first}-` : ''
+    roles = all
+      .map((a, i) => ({ type: a.type, name: a.label ?? readable(a.type.split(':').pop() ?? a.type, prefix), color: a.color || SPARE[i % SPARE.length], order: a.order }))
+      // Frontmatter `order` first (lowest first), then by name.
+      .sort((a, b) => (Number.isFinite(a.order) ? a.order! : 1e9) - (Number.isFinite(b.order) ? b.order! : 1e9) || a.name.localeCompare(b.name, 'es'))
+  } catch {
+    roles = []
+  }
+}
 const blankAgent = (): AgentStat => ({
   runs: 0,
   running: 0,
@@ -261,7 +328,7 @@ const sheet = (s: UsageStats, now: number) => {
 /** One row per role of the team, then the other agents together. */
 const team = (s: UsageStats, now: number) => {
   const agents = s.agents ?? {}
-  const roleTypes = new Set<string>(ROLES.map(r => r.type))
+  const roleTypes = new Set<string>(roles.map(r => r.type))
   const others = Object.entries(agents).filter(([type]) => !roleTypes.has(type))
   const row = (name: string, color: string, stat: AgentStat | undefined, isTeam: boolean) => {
     const a = stat ?? blankAgent()
@@ -293,7 +360,12 @@ const team = (s: UsageStats, now: number) => {
             .join(' · '),
     }
   }
-  const rows = ROLES.map(r => row(r.name, r.color, agents[r.type], true))
+  const rows = roles.map(r => row(r.name, r.color, agents[r.type], true))
+  // Nobody's own agents found: each agent used gets its own row.
+  if (roles.length === 0) {
+    others.forEach(([type, a], i) => rows.push(row(type, SPARE[i % SPARE.length] ?? '#8b9099', a, false)))
+    return rows
+  }
   if (others.length > 0) {
     const merged = others.reduce<AgentStat>(
       (acc, [, a]) => ({
@@ -334,6 +406,8 @@ export const register: Register = on => {
     $.clock.every(1000, () => void update($, tick, n => n + 1))
     const kept = await $.store.get('side')
     if (kept === 'left' || kept === 'right') await update($, side, () => kept)
+    // Find the person's own subagents, then redraw with them.
+    void discover($).then(() => update($, tick, n => n + 1))
     void refresh($)
 
     return next(e)

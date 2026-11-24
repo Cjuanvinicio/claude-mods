@@ -1,12 +1,13 @@
 {
   "name": "cecco-mods",
   "owner": {
-    "name": "cecco"
+    "name": "Cjuanvinicio"
   },
   "plugins": [
     {
       "name": "usage-monitor",
       "source": "./"
     }
-  ]
+  ],
+  "description": "Mods de Claude Code de Cjuanvinicio"
 }
