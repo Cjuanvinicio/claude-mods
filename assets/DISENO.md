@@ -48,7 +48,7 @@ Desde la raíz del repo:
 
 ```sh
 python3 -I assets/generar.py          # logo y banners (imprime los contrastes)
-docker run --rm --user $(id -u):$(id -g) -v "$PWD":/w -w /w kuadre-video:0.9.86 \
+docker run --rm --user $(id -u):$(id -g) -v "$PWD":/w -w /w node:24-slim \
   node --experimental-strip-types assets/generar-panel.ts   # panel, con Node 24
 ```
 
